@@ -168,12 +168,17 @@ a.lnk{display:inline-block;margin-top:12px;color:var(--red);text-decoration:none
 @media(min-width:900px){#gview{right:auto;width:400px;z-index:650;border-right:1px solid rgba(255,45,77,.5);padding-bottom:24px}}
 .how{padding-left:18px;margin:10px 0;color:var(--mute);font-size:13px;line-height:1.6}
 details summary{cursor:pointer;color:var(--red);font-weight:600}
+.sug{display:none;background:var(--s1);border:1px solid var(--line);border-radius:16px;margin-top:8px;overflow:hidden}
+.sug.on{display:block}
+.sugh{padding:10px 14px 6px;color:var(--mute);font-size:12px;font-weight:600;margin:0}
+.sg{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 14px}
+.sg svg{color:var(--red)}.sg b{display:block;font-weight:600}.sg span{color:var(--mute);font-size:13px}
 </style>
 </head>
 <body>
 <div id="bg"></div>
 <div id="map"></div>
-<div class="hdr glass"><div class="avs"></div><div class="ht"><h1 class="tt"></h1><p class="st"></p></div><button class="rb" id="hs" data-i="search" aria-label="Buscar"></button><button class="ver" id="ver" data-i="list">Ver todos</button></div>
+<div class="hdr glass"><div class="avs"></div><div class="ht"><h1 class="tt"></h1><p class="st"></p></div></div>
 <div class="pills"><button class="pill on" id="pv">❤️ Viagens (<span id="n1">0</span>)</button><button class="pill on" id="pw">⭐ Queremos ir (<span id="n2">0</span>)</button></div>
 <button class="sq glass" id="loc" data-i="locate" aria-label="Minha localização"></button>
 <div class="zoom glass"><button id="zi" aria-label="Aumentar zoom">+</button><button id="zo" aria-label="Diminuir zoom">−</button></div>
@@ -182,7 +187,8 @@ details summary{cursor:pointer;color:var(--red);font-weight:600}
   <div class="seg2"><button id="lx" aria-label="Fechar">✕</button><button id="lmap" data-i="map">Mapa</button></div>
   <div class="lbtn"><button class="ghost" id="gbtn">Galeria</button><button class="ghost" id="cfg">Configurações</button><button class="primary" id="add">Novo lugar</button></div></div>
   <div class="stats" id="stats"></div>
-  <div class="sbox" id="sbox"><span data-i="search"></span><input type="search" id="q" placeholder="Buscar lugar…" aria-label="Buscar lugar"></div>
+  <div class="sbox" id="sbox"><span data-i="search"></span><input type="search" id="q" placeholder="Buscar lugar…" aria-label="Buscar lugar" autocomplete="off"></div>
+  <div class="sug" id="sug"></div>
   <div class="chips" id="chips"></div>
   <div id="cards"></div>
 </aside>
@@ -231,7 +237,7 @@ const P={
 const I=(p,sz=22)=>`<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 document.querySelectorAll('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',I(P[e.dataset.i])));
 
-let db,places=[],markers={},form=null,picking=false,tmp=null,st='all',cat='all',q='',showV=true,showW=true;
+let db,places=[],markers={},form=null,picking=false,tmp=null,st='all',cat='all',q='',qraw='',showV=true,showW=true;
 let cfg={title:'',since:'',bg:true,av:[],sync:{on:false,code:'',fb:''}};
 try{const c=JSON.parse(localStorage.getItem('nl-cfg')||'{}');cfg={...cfg,...c,sync:{...cfg.sync,...(c.sync||{})}}}catch{}
 const saveCfg=()=>{try{localStorage.setItem('nl-cfg',JSON.stringify(cfg))}catch{}};
@@ -258,24 +264,35 @@ const map=L.map('map',{zoomControl:false}).setView([-15.8,-47.9],4);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
 $('#zi').onclick=()=>map.zoomIn();$('#zo').onclick=()=>map.zoomOut();
 const pinIcon=p=>{const w=p.status==='wish',e=w?'⭐':'❤️';return L.divIcon({className:'',iconSize:[46,46],iconAnchor:[23,23],html:`<div class="pin ${w?'wish':''}" ${p.thumb?`style="background-image:url(${p.thumb})"`:''}>${p.thumb?`<b>${e}</b>`:e}</div>`})};
-const onMap=()=>places.filter(p=>p.status==='wish'?showW:showV);
-const shown=()=>places.filter(p=>(st==='all'||p.status===st)&&(cat==='all'||p.cat===cat)&&p.name.toLowerCase().includes(q));
+const norm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const hit=p=>!q||norm([p.name,p.where,p.cat,p.note].join(' ')).includes(q);
+const onMap=()=>places.filter(p=>(p.status==='wish'?showW:showV)&&hit(p));
+const shown=()=>places.filter(p=>(st==='all'||p.status===st)&&(cat==='all'||p.cat===cat)&&hit(p));
 function fitAll(){const l=onMap();if(!l.length)return;map.fitBounds(L.latLngBounds(l.map(p=>[p.lat,p.lng])),{padding:[110,70],maxZoom:12})}
 window.addEventListener('resize',()=>map.invalidateSize());
 
 /* localização do casal */
-let me=null,meMarker=null,geoOn=false;
+let me=null,meMarker=null,geoId=null,geoFirst=true;
 const avHTML=()=>[0].map(i=>`<span class="av" style="${cfg.av[i]?`background-image:url(${cfg.av[i]})`:''}">${cfg.av[i]?'':'♥'}</span>`).join('')+'<i class="hb">❤️</i>';
 const coupleIcon=()=>L.divIcon({className:'',iconSize:[46,46],iconAnchor:[23,23],html:`<div class="couple">${[0].map(i=>`<span class="a" style="${cfg.av[i]?`background-image:url(${cfg.av[i]})`:''}">${cfg.av[i]?'':'💑'}</span>`).join('')}</div>`});
-function startGeo(){
+const geoMsg=e=>e.code===1?'Localização bloqueada. Permita o acesso à localização nas configurações do navegador (cadeado ao lado do endereço → Localização).':e.code===2?'Não foi possível obter a localização agora. Ligue o GPS e tente de novo.':'Demorou para achar a localização. Vá para um lugar aberto e toque no botão de localização.';
+function startGeo(manual){
   if(!navigator.geolocation){toast('Este aparelho não tem localização.');return}
-  if(geoOn)return;geoOn=true;
-  navigator.geolocation.watchPosition(p=>{
+  if(!window.isSecureContext){toast('A localização só funciona em endereço seguro (https), como o do GitHub Pages.');return}
+  if(geoId!=null)navigator.geolocation.clearWatch(geoId);
+  const ok=p=>{
     me=[p.coords.latitude,p.coords.longitude];
-    if(!meMarker){meMarker=L.marker(me,{icon:coupleIcon(),zIndexOffset:1000,interactive:false}).addTo(map);if(!places.length)map.setView(me,13)}else meMarker.setLatLng(me);
-  },e=>{geoOn=false;if(e.code===1)toast('Permita a localização para mostrar vocês no mapa.')},{enableHighAccuracy:true,maximumAge:15000,timeout:20000});
+    if(!meMarker)meMarker=L.marker(me,{icon:coupleIcon(),zIndexOffset:1000,interactive:false}).addTo(map);else meMarker.setLatLng(me);
+    if(geoFirst||manual){geoFirst=false;manual=false;map.flyTo(me,14)}
+  };
+  let retried=false;
+  const go=hi=>{geoId=navigator.geolocation.watchPosition(ok,e=>{
+    if(e.code!==1&&hi&&!retried){retried=true;navigator.geolocation.clearWatch(geoId);go(false);return}
+    toast(geoMsg(e));
+  },{enableHighAccuracy:hi,maximumAge:15000,timeout:20000})};
+  go(true);
 }
-$('#loc').onclick=()=>{if(me)map.flyTo(me,15);else{startGeo();toast('Procurando a localização de vocês…')}};
+$('#loc').onclick=()=>{if(me){map.flyTo(me,15);return}toast('Procurando a localização de vocês…');startGeo(true)};
 
 /* painel */
 function drawAll(){
@@ -294,13 +311,63 @@ function drawAll(){
   $('#stats').innerHTML=`<div class="stat v">${I(P.heart,24)}<b>${vis}</b><span>Já visitamos</span><i>✔ Visitadas</i></div><div class="stat w">${I(P.star,24)}<b>${wish}</b><span>Queremos ir</span><i>⭐ Desejos</i></div><div class="stat">${I(P.cam,24)}<b>${ph}</b><span>Fotos</span><i>📸 Registros</i></div>`;
   $('#chips').innerHTML=[['all','Todos'],['visited','❤️ Já visitamos'],['wish','⭐ Queremos ir'],...CATS.map(c=>['c:'+c,EM[c]+' '+c])].map(([k,t])=>`<button class="chip ${(k.startsWith('c:')?cat===k.slice(2):st===k)?'on':''}" data-k="${k}">${t}</button>`).join('');
   $('#chips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{const k=b.dataset.k;if(k.startsWith('c:')){const c=k.slice(2);cat=cat===c?'all':c;drawAll()}else{st=k;setView(k==='all'?'all':k)}});
-  $('#cards').innerHTML=(l.length?l.map(p=>{const w=p.status==='wish',e=w?'⭐':'❤️';return `<button class="card" data-id="${p.id}"><div class="th" style="${p.thumb?`background-image:url(${p.thumb})`:''}">${p.thumb?'':e}<i class="bd">${e}</i></div><div class="t"><b>${esc(p.name)}</b><span class="m">${I(P.pin,14)} ${p.where?esc(p.where)+' · ':''}${w?'Queremos ir':'Viagens'} · ${esc(p.cat)}</span><span class="m2">${w?'⭐ Na lista de desejos':(p.date?'Visitado em '+fmt(p.date)+' · ':'Visitado · ')+'❤️ Nós dois'}</span></div>${I(P.chev,20)}</button>`}).join(''):`<div class="empty">${places.length?'Nenhum lugar com esse filtro.':'Nenhum lugar ainda. Use o botão + para adicionar o primeiro.'}</div>`)
+  $('#cards').innerHTML=(l.length?l.map(p=>{const w=p.status==='wish',e=w?'⭐':'❤️';return `<button class="card" data-id="${p.id}"><div class="th" style="${p.thumb?`background-image:url(${p.thumb})`:''}">${p.thumb?'':e}<i class="bd">${e}</i></div><div class="t"><b>${esc(p.name)}</b><span class="m">${I(P.pin,14)} ${p.where?esc(p.where)+' · ':''}${w?'Queremos ir':'Viagens'} · ${esc(p.cat)}</span><span class="m2">${w?'⭐ Na lista de desejos':(p.date?'Visitado em '+fmt(p.date)+' · ':'Visitado · ')+'❤️ Nós dois'}</span></div>${I(P.chev,20)}</button>`}).join(''):`<div class="empty">${places.length?'Nenhum lugar com esse filtro.':'Nenhum lugar ainda. Use o botão + para adicionar o primeiro.'}</div>${qraw?`<button class="more" id="mapsearch" style="margin-top:12px"><span class="pl">🔎</span><div><b>Buscar “${esc(qraw)}” no mapa</b>Procurar esse lugar fora dos que vocês já salvaram</div></button>`:''}`)
    +`<button class="more" id="more"><span class="pl">+</span><div><b>Quer adicionar mais memórias?</b>O que vocês fizeram, dicas, o que querem fazer lá, momentos especiais…</div></button>`;
   $('#cards').querySelectorAll('.card').forEach(c=>c.onclick=()=>{setView('map');const p=places.find(x=>x.id===c.dataset.id);map.flyTo([p.lat,p.lng],13);showDetail(p.id)});
-  $('#more').onclick=newPlace;
+  $('#more').onclick=newPlace;if($('#mapsearch'))$('#mapsearch').onclick=()=>searchMap(qraw);
   if($('#gview').classList.contains('on'))drawGallery();
 }
-$('#q').oninput=e=>{q=e.target.value.trim().toLowerCase();drawAll()};
+let sugT=null,sugCtl=null,sugSeq=0,sugList=[];
+function hideSug(){$('#sug').classList.remove('on');sugList=[]}
+async function suggest(text,signal){
+  let url='https://photon.komoot.io/api/?limit=6&q='+encodeURIComponent(text);
+  if(me)url+=`&lat=${me[0]}&lon=${me[1]}`;
+  try{
+    const r=await fetch(url,{signal});if(!r.ok)throw 0;const j=await r.json();
+    return (j.features||[]).map(f=>{const p=f.properties||{};
+      const main=p.name||[p.street,p.housenumber].filter(Boolean).join(' ')||p.city||'';
+      const sub=[...new Set([p.street&&p.name?p.street:'',p.city||p.county,p.state,p.country].filter(x=>x&&x!==main))].join(', ');
+      return{lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],main,sub,label:[main,sub].filter(Boolean).join(', '),where:[...new Set([p.city||p.county||main,p.state].filter(Boolean))].join(', ')}}).filter(x=>x.main);
+  }catch(e){
+    if(e&&e.name==='AbortError')throw e;
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&accept-language=pt-BR&q='+encodeURIComponent(text),{signal});if(!r.ok)throw 0;
+    return (await r.json()).map(j=>{const t=j.display_name.split(',').map(x=>x.trim());return{lat:+j.lat,lng:+j.lon,main:t[0],sub:t.slice(1,4).join(', '),label:t.slice(0,4).join(', '),where:whereOf(j.address)}});
+  }
+}
+function drawSug(list,msg){
+  const el=$('#sug');
+  el.innerHTML=msg?`<p class="sugh">${esc(msg)}</p>`:`<p class="sugh">Lugares no mapa</p>`+list.map((x,i)=>`<button class="sg" data-i="${i}">${I(P.pin,20)}<div><b>${esc(x.main)}</b><span>${esc(x.sub)}</span></div></button>`).join('');
+  el.classList.add('on');
+  el.querySelectorAll('.sg').forEach(b=>b.onclick=()=>pickSug(+b.dataset.i));
+}
+function pickSug(i){const x=sugList[i];if(!x)return;const text=qraw;hideSug();$('#q').value='';qraw='';q='';drawAll();showFound(x,text)}
+$('#q').oninput=e=>{
+  qraw=e.target.value.trim();q=norm(qraw);drawAll();if(q&&onMap().length)fitAll();
+  clearTimeout(sugT);if(sugCtl)sugCtl.abort();
+  if(qraw.length<3){hideSug();return}
+  const seq=++sugSeq;
+  sugT=setTimeout(async()=>{
+    sugCtl=new AbortController();drawSug(null,'Buscando no mapa…');
+    try{const l=await suggest(qraw,sugCtl.signal);if(seq!==sugSeq)return;sugList=l;l.length?drawSug(l):drawSug(null,'Nenhum lugar encontrado. Tente incluir a cidade.')}
+    catch(err){if(err&&err.name==='AbortError')return;if(seq===sugSeq){sugList=[];drawSug(null,'Não consegui buscar agora. Confira a internet.')}}
+  },300);
+};
+$('#q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(!qraw||shown().length)return;if(sugList.length)pickSug(0);else searchMap(qraw)}};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#sug,#q'))hideSug()});
+let sm=null;
+function showFound(r,text){
+  setView('map');if(sm)sm.remove();
+  sm=L.marker([r.lat,r.lng],{icon:L.divIcon({className:'',iconSize:[46,46],iconAnchor:[23,23],html:'<div class="pin cur">📍</div>'})}).addTo(map);map.flyTo([r.lat,r.lng],15);
+  openSheet(`<h2>${esc(r.main||r.label)}</h2><p class="meta" style="margin-top:6px">${esc(r.sub||'')}</p><p class="meta">Quer salvar este lugar?</p><div class="actions sticky"><button class="btn sec" id="sx">Só ver</button><button class="btn" id="sa">Adicionar</button></div>`);
+  $('#sx').onclick=closeSheet;
+  $('#sa').onclick=()=>{if(sm){sm.remove();sm=null}startForm();form.name=r.main||text;setLoc(r.lat,r.lng,'Encontrado: '+r.label,r.where)};
+}
+async function searchMap(text){
+  toast('Buscando no mapa…');
+  let r;try{r=await geocode(text)}catch{toast('Não consegui acessar o serviço de busca agora.');return}
+  if(!r){toast('Não encontrei esse lugar. Tente incluir a cidade.');return}
+  showFound({...r,main:text,sub:r.label},text);
+}
 function setView(v){
   if(v==='visited'||v==='wish'||v==='all')st=v;
   $('#list').classList.toggle('on',v!=='map'&&v!=='gallery');
@@ -322,8 +389,6 @@ function drawGallery(){
 $('#gx').onclick=()=>setView('map');$('#gbtn').onclick=()=>setView('gallery');
 $('#tmap').onclick=()=>setView('map');$('#tvis').onclick=()=>setView('visited');$('#tgal').onclick=()=>setView('gallery');
 $('#lx').onclick=$('#lmap').onclick=()=>setView('map');
-$('#ver').onclick=()=>setView('all');
-$('#hs').onclick=()=>{setView('all');setTimeout(()=>$('#q').focus(),50)};
 $('#pv').onclick=()=>{showV=!showV;drawAll()};$('#pw').onclick=()=>{showW=!showW;drawAll()};
 
 /* sheet */
