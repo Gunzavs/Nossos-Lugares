@@ -1,5 +1,5 @@
-// Para publicar uma nova versão do app, troque o número em V (ex.: nl-v2)
-const V='nl-v1';
+// Para publicar uma nova versão do app, troque o número em V na linha abaixo (ex.: nl-v3)
+const V='nl-v2';
 const CORE=['./','./index.html','./manifest.json','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});

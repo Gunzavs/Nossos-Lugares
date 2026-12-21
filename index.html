@@ -166,6 +166,8 @@ a.lnk{display:inline-block;margin-top:12px;color:var(--red);text-decoration:none
 #gbody .gallery{margin:0}
 @media(min-width:600px) and (max-width:899px){.gallery{grid-template-columns:repeat(5,1fr)}}
 @media(min-width:900px){#gview{right:auto;width:400px;z-index:650;border-right:1px solid rgba(255,45,77,.5);padding-bottom:24px}}
+.how{padding-left:18px;margin:10px 0;color:var(--mute);font-size:13px;line-height:1.6}
+details summary{cursor:pointer;color:var(--red);font-weight:600}
 </style>
 </head>
 <body>
@@ -486,30 +488,41 @@ function applyBg(){const on=cfg.bg!==false;document.body.classList.toggle('vbg',
 let avIdx=0;
 const avStyle=i=>cfg.av[i]?`background-image:url(${cfg.av[i]})`:'';
 function showCfg(){
-  const sc=cfg.sync;
+  const sc=cfg.sync,on=!!(sc.on&&sc.code);
   openSheet(`<h2>Configurações</h2>
   <div class="sec"><label class="l" for="ct">Título</label><input type="text" id="ct" value="${esc(cfg.title)}" placeholder="Nossos Lugares">
   <label class="l" for="cs" style="margin-top:14px">Juntos desde</label><input type="date" id="cs" value="${esc(cfg.since)}">
   <label class="l" style="margin-top:14px">Foto do casal (aparece no topo e no mapa)</label>
   <div class="row"><button class="avp" data-k="0" style="${avStyle(0)}" aria-label="Foto do casal">${cfg.av[0]?'':'+'}</button></div>
   <label class="chk"><input type="checkbox" id="cb" ${cfg.bg!==false?'checked':''}> Fundo animado</label></div>
-  <div class="sec"><label class="l" for="sc">Sincronizar com o celular dela</label>
-  <input type="text" id="sc" placeholder="Código do casal (invente um longo e secreto)" value="${esc(sc.code)}">
-  <textarea id="sf" style="margin-top:8px" placeholder="Cole aqui a configuração do Firebase (firebaseConfig)">${esc(sc.fb)}</textarea>
-  <p class="meta" id="sm" style="${sc.on?'color:#fff':''}">${esc(syncMsg)}</p>
-  <div class="row" style="margin-top:10px"><button class="opt" id="son">Ativar sincronização</button><button class="opt" id="soff">Desativar</button></div></div>
+  <div class="sec"><label class="l">Sincronizar com o celular dela</label>
+  ${on?`<p class="meta" id="sm" style="color:#fff">${esc(syncMsg)}</p>
+  <div class="row" style="margin-top:10px"><button class="opt on" id="sshare">Enviar link</button><button class="opt" id="scopy">Copiar link</button><button class="opt" id="soff">Desativar</button></div>
+  <p class="meta">Mande o link para ela(e). Ao abrir no celular, a sincronização liga sozinha.</p>`
+  :`<p class="meta">Configure uma vez e depois é só mandar um link.</p>
+  <details style="margin-top:10px"><summary>Primeira vez? Como criar o banco (3 min, grátis)</summary>
+  <ol class="how"><li>Acesse console.firebase.google.com e crie um projeto (pode desligar o Google Analytics).</li><li>Em Criação → Firestore Database, crie o banco de dados.</li><li>Na aba Regras, apague tudo, cole as regras (botão abaixo) e publique.</li><li>Em Configurações do projeto → Seus apps, toque no ícone Web (&lt;/&gt;), registre o app e copie o bloco firebaseConfig.</li><li>Cole o bloco aqui embaixo e toque em Ativar e gerar link.</li></ol>
+  <button class="opt" id="srules">Copiar regras</button></details>
+  <textarea id="sf" style="margin-top:10px" placeholder="Cole aqui o firebaseConfig">${esc(sc.fb)}</textarea>
+  <p class="meta" id="sm">${esc(syncMsg)}</p>
+  <div class="row" style="margin-top:10px"><button class="opt on" id="son">Ativar e gerar link</button></div>`}</div>
   <div class="sec"><label class="l">Backup</label><div class="row"><button class="opt" id="exp">Salvar backup</button><button class="opt" id="impb">Restaurar backup</button></div></div>
   <div class="actions sticky"><button class="btn sec" id="cc">Fechar</button><button class="btn" id="cv">Salvar</button></div>`);
   $('#cc').onclick=closeSheet;
   $('#sheet').querySelectorAll('.avp').forEach(b=>b.onclick=()=>{avIdx=+b.dataset.k;$('#avf').click()});
   $('#cv').onclick=()=>{cfg.title=$('#ct').value.trim();cfg.since=$('#cs').value;cfg.bg=$('#cb').checked;saveCfg();applyBg();drawAll();closeSheet()};
-  $('#son').onclick=()=>{
-    const code=$('#sc').value.trim(),fb=parseFb($('#sf').value);
-    if(code.length<8){setMsg('Use um código com pelo menos 8 caracteres.');return}
-    if(!fb){setMsg('Configuração do Firebase inválida. Cole o bloco firebaseConfig completo.');return}
-    cfg.sync={on:true,code,fb:JSON.stringify(fb)};saveCfg();$('#sf').value=cfg.sync.fb;startSync();
-  };
-  $('#soff').onclick=()=>{cfg.sync.on=false;saveCfg();if(unsub){unsub();unsub=null}fs=null;setMsg('Desativada')};
+  const keep=()=>{cfg.title=$('#ct').value.trim();cfg.since=$('#cs').value;cfg.bg=$('#cb').checked;saveCfg();applyBg();drawAll()};
+  if(on){
+    $('#sshare').onclick=shareLink;$('#scopy').onclick=copyLink;
+    $('#soff').onclick=()=>{keep();cfg.sync.on=false;saveCfg();if(unsub){unsub();unsub=null}fs=null;setMsg('Desativada');showCfg()};
+  }else{
+    $('#srules').onclick=async()=>{try{await navigator.clipboard.writeText(RULES);toast('Regras copiadas!')}catch{prompt('Copie as regras:',RULES)}};
+    $('#son').onclick=()=>{
+      const fb=parseFb($('#sf').value);
+      if(!fb){setMsg('Configuração do Firebase inválida. Cole o bloco firebaseConfig completo.');return}
+      keep();cfg.sync={on:true,code:cfg.sync.code||newCode(),fb:JSON.stringify(fb)};saveCfg();startSync();showCfg();
+    };
+  }
   $('#exp').onclick=()=>{const b=new Blob([JSON.stringify({v:3,cfg:{title:cfg.title,since:cfg.since,av:cfg.av},places})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='nossos-lugares-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
   $('#impb').onclick=()=>$('#imp').click();
 }
@@ -528,8 +541,34 @@ $('#imp').onchange=async e=>{
   }catch{alert('Arquivo de backup inválido.')}
 };
 
+/* link do casal */
+const RULES="rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /casais/{code}/{document=**} {\n      allow read, write: if true;\n    }\n  }\n}";
+const b64u={enc:o=>btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),dec:t=>JSON.parse(decodeURIComponent(escape(atob(t.replace(/-/g,'+').replace(/_/g,'/')))))};
+const newCode=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');
+function inviteLink(){
+  const sc=cfg.sync,k=JSON.parse(sc.fb),fb={};
+  ['apiKey','authDomain','projectId','appId','messagingSenderId','storageBucket'].forEach(x=>{if(k[x])fb[x]=k[x]});
+  return location.href.split('#')[0]+'#casal='+b64u.enc({fb,code:sc.code});
+}
+async function copyLink(){const u=inviteLink();try{await navigator.clipboard.writeText(u);toast('Link copiado! Cole no WhatsApp.')}catch{prompt('Copie o link:',u)}}
+async function shareLink(){
+  const url=inviteLink();
+  if(navigator.share){try{await navigator.share({title:'Nossos Lugares',text:'Abra este link para entrar no nosso app de lugares ❤️',url});return}catch(e){if(e.name==='AbortError')return}}
+  copyLink();
+}
+function checkInvite(){
+  const m=location.hash.match(/#casal=([\w-]+)/);if(!m)return;
+  let d;try{d=b64u.dec(m[1])}catch{return}
+  history.replaceState(null,'',location.pathname+location.search);
+  if(!d||!d.code||!d.fb||!d.fb.projectId)return;
+  if(cfg.sync.on&&cfg.sync.code===d.code){toast('Este celular já está sincronizado.');return}
+  openSheet(`<h2>Entrar no app do casal ❤️</h2><p class="meta" style="margin-top:10px">Vocês vão compartilhar os mesmos lugares e fotos. Os lugares que já estão neste celular serão unidos aos do casal.</p><div class="actions sticky"><button class="btn sec" id="jn">Agora não</button><button class="btn" id="jy">Entrar</button></div>`);
+  $('#jn').onclick=closeSheet;
+  $('#jy').onclick=()=>{cfg.sync={on:true,code:d.code,fb:JSON.stringify(d.fb)};saveCfg();closeSheet();startSync();toast('Sincronizando…')};
+}
+
 async function refresh(){await loadAll();drawAll()}
-(async()=>{db=await openDB();await refresh();fitAll();applyBg();startSync();startGeo()})();
+(async()=>{db=await openDB();await refresh();fitAll();applyBg();startSync();startGeo();checkInvite()})();
 </script>
 <script>if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
 </body>

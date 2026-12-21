@@ -18,7 +18,9 @@ App do casal: mapa das viagens, lugares que queremos ir, galeria de fotos e sinc
 2. Clique em **Package for stores → Android** e baixe o arquivo.
 
 ## Atualizar o app depois
-Envie o novo `index.html` para o repositório. Para os celulares pegarem a versão nova, troque `nl-v1` por `nl-v2` (e assim por diante) na primeira linha de `sw.js`.
+Envie o novo `index.html` para o repositório. Para os celulares pegarem a versão nova, troque `nl-v2` por `nl-v3` (e assim por diante) no começo do arquivo `sw.js` (linha `const V=`).
 
 ## Sincronização entre os celulares
-Usa um banco gratuito do Firebase. Em **Configurações** do app há o campo para colar a configuração e o código do casal.
+1. No celular de um dos dois, abra o app em **Configurações → Sincronizar** e siga o passo a passo "Primeira vez?" (3 minutos, grátis, uma vez só).
+2. Toque em **Ativar e gerar link** e depois em **Enviar link**.
+3. A outra pessoa abre o link no celular dela e toca em **Entrar**. Pronto: o que um adicionar, editar ou apagar aparece no outro.
